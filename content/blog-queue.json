@@ -345,9 +345,11 @@
     {
       "keyword": "サッカー 得失点差とは",
       "angle": "検索クエリ「サッカー 得失点差とは」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-11-23"
+      "addedAt": "2026-11-23",
+      "slug": "soccer-goal-difference-what-is",
+      "publishedAt": "2026-12-03"
     },
     {
       "keyword": "草野球 規定打席",
