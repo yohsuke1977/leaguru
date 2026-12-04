@@ -354,9 +354,11 @@
     {
       "keyword": "草野球 規定打席",
       "angle": "検索クエリ「草野球 規定打席」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-11-30"
+      "addedAt": "2026-11-30",
+      "slug": "qualifying-pa-what-is-grassbaseball-practical",
+      "publishedAt": "2026-12-04"
     }
   ]
 }
