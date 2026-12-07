@@ -363,9 +363,11 @@
     {
       "keyword": "同率順位",
       "angle": "検索クエリ「同率順位」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-07"
+      "addedAt": "2026-12-07",
+      "slug": "tie-standings-tiebreaker-complete-guide",
+      "publishedAt": "2026-12-07"
     },
     {
       "keyword": "同率何位",
