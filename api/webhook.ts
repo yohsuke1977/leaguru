@@ -331,6 +331,13 @@ async function route(event: Stripe.Event, res: VercelResponse) {
       check(lErr, 'リーグの取得')
       // 'standard'（旧一律契約）や 'free' は見直しの対象外
       if (league?.stripe_subscription_id && isPlanKey(league.plan)) {
+        // 無料お試しの終わり（最初の請求）にもこの通知が来る。申し込んだばかりでチームを入れていないと
+        // 0チーム→最安の帯に下がってしまうので、お試し中は見直さない。見直すのは1年ごとの更新だけ（leaguru#16）
+        const sub = await stripe.subscriptions.retrieve(league.stripe_subscription_id)
+        if (sub.status === 'trialing') {
+          console.log(`更新時の帯見直し: ${league.name} はお試し中なので見直さない（${league.plan} のまま）`)
+          return res.json({ received: true })
+        }
         const teams = await countRecentTeams(league.id)
         const target = planForTeamCount(teams)
         if (target.key !== league.plan) {
@@ -344,7 +351,6 @@ async function route(event: Stripe.Event, res: VercelResponse) {
               text: `更新前の料金帯の見直しで ${league.plan}→${target.key} にするはずが、Vercel の環境変数 ${target.envKey}（Stripe Price）が未設定で変えられませんでした。\n今の料金帯のまま更新されます。\n\nリーグ: ${league.name}（id ${league.id}）\n直近のチーム数: ${teams}`,
             }).catch(err => console.error('Admin plan notify error:', err))
           } else {
-            const sub = await stripe.subscriptions.retrieve(league.stripe_subscription_id)
             const item = sub.items.data[0]
             if (item) {
               // 更新前なので日割りは発生させない。次の請求からそのまま新プランの金額になる
