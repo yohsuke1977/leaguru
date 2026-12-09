@@ -372,9 +372,11 @@
     {
       "keyword": "同率何位",
       "angle": "検索クエリ「同率何位」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-07"
+      "addedAt": "2026-12-07",
+      "slug": "tie-standings-what-rank-practical-answer",
+      "publishedAt": "2026-12-09"
     }
   ]
 }
