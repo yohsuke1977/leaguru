@@ -177,6 +177,14 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         check(sErr, '連絡先メールの取得')
         const adminEmail = (settings as { value: string } | null)?.value
         if (adminEmail) {
+          // お客さんが自分で払い直せるように、Stripe の請求書ページへのリンクを付ける（leaguru#17）。
+          // そこで別のカードを入れて払える。払ったカードは invoice.paid で翌年からの既定にする
+          const payUrl = invoice.hosted_invoice_url
+          const howToPay = payUrl
+            ? `<p>下のボタンからお支払いページを開くと、別のクレジットカードでお支払いいただけます。お支払いいただいたカードは、次回の更新から使われます。</p>
+                <p style="margin:24px 0"><a href="${escapeHtml(payUrl)}" style="background:#16a34a;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">お支払いページを開く</a></p>
+                <p style="font-size:12px;color:#888;word-break:break-all">${escapeHtml(payUrl)}</p>`
+            : `<p>お手数ですが、<a href="mailto:support@leaguru.jp">support@leaguru.jp</a> までご連絡ください。お支払い方法の変更をご案内します。</p>`
           await resend.emails.send({
             from: 'noreply@leaguru.jp',
             to: adminEmail,
@@ -184,9 +192,9 @@ async function route(event: Stripe.Event, res: VercelResponse) {
             html: `
               <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 24px">
                 <h2 style="color:#c0392b">お支払いに失敗しました</h2>
-                <p><strong>${escapeHtml(league.name)}</strong> の定期支払いが処理できませんでした。</p>
-                <p>クレジットカード情報をご確認のうえ、お早めにお支払い方法を更新してください。</p>
-                <p>支払いが完了しない場合、サービスが停止される場合があります。</p>
+                <p><strong>${escapeHtml(league.name)}</strong> の定期支払いが処理できませんでした。カードの有効期限切れや、利用限度額が原因のことが多いです。</p>
+                ${howToPay}
+                <p>お支払いが完了しない場合、数日おきに再度お支払いを試み、それでも完了しないとサービスが停止されます。</p>
                 <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
                 <p style="color:#aaa;font-size:12px">Leaguru サポート: support@leaguru.jp</p>
               </div>
@@ -212,6 +220,42 @@ async function route(event: Stripe.Event, res: VercelResponse) {
               `請求書: ${invoice.hosted_invoice_url ?? 'なし'}`,
             ].join('\n'),
           }).catch(err => console.error('Admin payment failed notify error:', err))
+        }
+      }
+    }
+    return res.json({ received: true })
+  }
+
+  // ── invoice.paid ─────────────────────────────────────────────────────────
+  // 支払いに失敗したお客さんが、請求書ページで別のカードを使って払ったとき、そのカードを契約の既定にする（leaguru#17）。
+  // 申込（Checkout）で作った契約は、最初のカードを「契約の既定」として持つ。請求書ページで払ったカードは
+  // お客さんに保存されても契約の既定にはならず、翌年の更新がまた古いカードに行くおそれがある。
+  // ふだんの更新（同じカード）では何もしない
+  if (event.type === 'invoice.paid') {
+    const invoice = event.data.object as Stripe.Invoice
+    const subRef = invoice.parent?.subscription_details?.subscription
+    const subId = typeof subRef === 'string' ? subRef : subRef?.id
+    const customerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id
+    if (subId && customerId && invoice.id && (invoice.amount_paid ?? 0) > 0) {
+      const payments = await stripe.invoicePayments.list({ invoice: invoice.id, expand: ['data.payment.payment_intent'] })
+      const pi = payments.data
+        .filter(p => p.status === 'paid')
+        .map(p => p.payment.payment_intent)
+        .find((x): x is Stripe.PaymentIntent => !!x && typeof x !== 'string')
+      const pmId = typeof pi?.payment_method === 'string' ? pi.payment_method : pi?.payment_method?.id
+      if (pmId) {
+        const sub = await stripe.subscriptions.retrieve(subId)
+        const current = typeof sub.default_payment_method === 'string' ? sub.default_payment_method : sub.default_payment_method?.id
+        if (current !== pmId && sub.status !== 'canceled') {
+          const pm = await stripe.paymentMethods.retrieve(pmId)
+          const pmCustomer = typeof pm.customer === 'string' ? pm.customer : pm.customer?.id
+          if (pmCustomer === customerId) {
+            await stripe.subscriptions.update(subId, { default_payment_method: pmId })
+            console.log(`支払いに使われたカードを契約の既定にした: ${subId} ${current ?? 'なし'} → ${pmId}`)
+          } else {
+            // お客さんに保存されなかったカード（1回だけの支払い）は既定にできない。次の更新で失敗したら、また請求書ページから払ってもらう
+            console.log(`支払いに使われたカードはお客さんに保存されていないので、契約の既定は変えない: ${subId} ${pmId}`)
+          }
         }
       }
     }
