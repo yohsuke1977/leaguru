@@ -67,6 +67,8 @@ function buildJsonLd(url) {
         offerCount: String(PLANS.length),
         description: '年額（税込）・チーム数で3段階（' + PLANS.map(p => `${p.teamsLabel} ${p.priceLabel}`).join('／') + '）/ リーグ・30日間無料トライアル',
       },
+      // index.html に手書きしていた JSON-LD（年額¥18,000のまま残っていた）から作者情報を引き継ぐ・2026-12-15
+      author: { '@type': 'Person', name: '山下 陽介', sameAs: ['https://note.com/yohsuke_zw'] },
       publisher: PUBLISHER,
     }))
     tags.push(jsonLdTag({
@@ -75,6 +77,7 @@ function buildJsonLd(url) {
       name: 'Leaguru',
       url: SITE,
       logo: `${SITE}/ogp.png`,
+      email: 'support@leaguru.jp',
       sameAs: ['https://x.com/leaguru_jp'],
     }))
     return tags.join('\n')
