@@ -17,7 +17,7 @@ export default function SuccessPage() {
           お申し込みありがとうございます！
         </h1>
         <p style={{ color: '#555', lineHeight: 1.8, marginBottom: 8 }}>
-          決済が完了しました。<br />
+          お申し込みが完了しました。<br />
           管理画面の開設準備が整い次第、登録メールアドレスへご連絡いたします。
         </p>
         <p style={{ color: '#888', fontSize: 13, lineHeight: 1.8, marginBottom: 32 }}>
