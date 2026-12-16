@@ -132,6 +132,20 @@ function subPeriodEndISO(sub: Stripe.Subscription): string | null {
   return typeof end === 'number' ? new Date(end * 1000).toISOString() : null
 }
 
+// 日本時間の「2027年1月16日」
+function formatJaDate(unixSec: number): string {
+  return new Date(unixSec * 1000).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric' })
+}
+
+// お試し終了のお知らせを送らない理由（送ってよいなら null）。leaguru#19
+export function trialReminderSkipReason(sub: Pick<Stripe.Subscription, 'status' | 'trial_end' | 'cancel_at_period_end' | 'cancel_at' | 'metadata'>): string | null {
+  if (sub.status !== 'trialing') return `お試し中ではない（${sub.status}）`
+  if (!sub.trial_end) return 'お試しの終了日が無い'
+  if (sub.cancel_at_period_end || sub.cancel_at) return '解約予約済み'
+  if (sub.metadata?.trial_reminder_sent === String(sub.trial_end)) return '送信済み'
+  return null
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
@@ -276,6 +290,86 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         cancel_at_period_end: latest.cancel_at_period_end,
       }).eq('stripe_customer_id', customerId)
       check(error, '契約期間の更新')
+    }
+    return res.json({ received: true })
+  }
+
+  // ── customer.subscription.trial_will_end ────────────────────────────────
+  // 無料お試しが終わる3日前に Stripe から届く。請求日・金額・解約の場所をお客さんに知らせる（leaguru#19）。
+  // 規約では支払い後の返金は原則なしなので、忘れたころの引き落としを防ぐ。
+  // Stripe の「お試し終了のお知らせメール」設定はアカウント全体（バスノート等）に効くので使わない
+  if (event.type === 'customer.subscription.trial_will_end') {
+    const sub = event.data.object as Stripe.Subscription
+    const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id
+    if (customerId) {
+      const { data: league, error: lErr } = await supabase
+        .from('leagues')
+        .select('id, name, slug')
+        .eq('stripe_customer_id', customerId)
+        .maybeSingle()
+      check(lErr, 'リーグの取得')
+      // 同じ Stripe を他の製品も使っている。リーグに結びつかない契約には何もしない
+      if (!league) return res.json({ received: true, skipped: true })
+
+      // 通知の中身ではなく、いまの契約を見て決める（届くまでに解約予約されていることがある）
+      const latest = await stripe.subscriptions.retrieve(sub.id)
+      const trialEnd = latest.trial_end
+      const notice = trialReminderSkipReason(latest)
+      if (notice) {
+        console.log(`お試し終了のお知らせ: ${league.name} は送らない（${notice}）`)
+        return res.json({ received: true })
+      }
+
+      const { data: settings, error: sErr } = await supabase
+        .from('site_settings')
+        .select('value')
+        .eq('league_id', league.id)
+        .eq('key', 'contact_email')
+        .maybeSingle()
+      check(sErr, '連絡先メールの取得')
+      let to = (settings as { value: string } | null)?.value || ''
+      if (!to) {
+        const customer = await stripe.customers.retrieve(customerId)
+        to = ('deleted' in customer && customer.deleted) ? '' : (customer.email ?? '')
+      }
+      if (!to) {
+        console.error(`お試し終了のお知らせ: ${league.name} の宛先が無い（連絡先メールも Stripe のメールも空）`)
+        return res.json({ received: true })
+      }
+
+      const item = latest.items.data[0]
+      const amount = (item?.price?.unit_amount ?? 0) * (item?.quantity ?? 1)
+      const chargeDate = formatJaDate(trialEnd!)
+      const contractUrl = `https://${league.slug}.leaguru.jp/admin/contract`
+      const sent = await resend.emails.send({
+        from: 'noreply@leaguru.jp',
+        to,
+        subject: `【Leaguru】無料お試しは${chargeDate}までです — ${league.name}`,
+        html: `
+          <div style="font-family:sans-serif;max-width:520px;margin:0 auto;padding:32px 24px">
+            <h2 style="color:#1a6b3a">無料お試しがまもなく終わります</h2>
+            <p><strong>${escapeHtml(league.name)}</strong> の Leaguru をお使いいただき、ありがとうございます。</p>
+            <p>30日間の無料お試しは <strong>${chargeDate}</strong> で終わり、同じ日に、ご登録のクレジットカードへ初年度の年額を請求します。以降は1年ごとに自動で更新します。</p>
+            <div style="background:#f4f6fa;border-radius:8px;padding:16px 20px;margin:20px 0;font-size:14px">
+              <p style="margin:0 0 8px"><strong>請求日:</strong> ${chargeDate}</p>
+              <p style="margin:0"><strong>請求額:</strong> ¥${amount.toLocaleString('ja-JP')}（税込・1年分）</p>
+            </div>
+            <p>このまま続ける場合、お手続きは必要ありません。</p>
+            <p>続けない場合は、${chargeDate}より前に、管理画面の「契約管理」から解約してください。お試し期間中に解約すれば、料金はかかりません。</p>
+            <p style="margin:24px 0"><a href="${contractUrl}" style="background:#1a6b3a;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">契約管理を開く</a></p>
+            <p style="font-size:12px;color:#888;word-break:break-all">${contractUrl}</p>
+            <p>使い方で分からないことや、ご相談があれば <a href="mailto:support@leaguru.jp">support@leaguru.jp</a> までお気軽にどうぞ。</p>
+            <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
+            <p style="color:#aaa;font-size:12px">Leaguru サポート: support@leaguru.jp</p>
+          </div>
+        `,
+      }).catch(err => ({ data: null, error: err as unknown }))
+      // 送れなかったら 500 で Stripe にやり直してもらう（まだ印を付けていないので、次は送る）
+      if (sent && 'error' in sent && sent.error) throw new Error(`お試し終了のお知らせの送信失敗: ${JSON.stringify(sent.error)}`)
+
+      // 送った印。同じ通知がもう一度届いても二重に送らない（DB を変えずに済むよう Stripe の契約に持たせる）
+      await stripe.subscriptions.update(latest.id, { metadata: { trial_reminder_sent: String(trialEnd) } })
+      console.log(`お試し終了のお知らせ: ${league.name} に送信（${to}・${chargeDate}・¥${amount}）`)
     }
     return res.json({ received: true })
   }
@@ -674,6 +768,27 @@ async function route(event: Stripe.Event, res: VercelResponse) {
   // ここで throw すると500になり、Stripeのリトライ時には上の「完了済み」判定に
   // 引っかかって二度と送られない（仮パスワードは再現できない）。
   // そのため送信失敗は握りつぶさず、運営に手動リカバリを促す通知を出して200で終える
+  // お試しの終わり・その後の年額・解約の場所（leaguru#19）。読めなくても開設の連絡は止めない
+  let trialNote = ''
+  if (stripeSubscriptionId) {
+    try {
+      const sub = await stripe.subscriptions.retrieve(stripeSubscriptionId)
+      const item = sub.items.data[0]
+      const amount = (item?.price?.unit_amount ?? 0) * (item?.quantity ?? 1)
+      if (sub.status === 'trialing' && sub.trial_end && amount > 0) {
+        const end = formatJaDate(sub.trial_end)
+        trialNote = `
+        <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:16px 20px;margin:20px 0;font-size:14px">
+          <p style="margin:0 0 8px"><strong>無料お試しは ${end} までです。</strong></p>
+          <p style="margin:0 0 8px">${end}に、ご登録のクレジットカードへ初年度の年額 <strong>¥${amount.toLocaleString('ja-JP')}</strong>（税込）を請求し、以降は1年ごとに自動で更新します。終わる3日前にもメールでお知らせします。</p>
+          <p style="margin:0">続けない場合は、それより前に管理画面の「契約管理」から解約してください。お試し期間中の解約なら料金はかかりません。</p>
+        </div>`
+      }
+    } catch (err) {
+      console.error('ウェルカムメール: 契約の読み取りに失敗（お試しの案内なしで送る）:', err)
+    }
+  }
+
   const welcome = await resend.emails.send({
     from: 'noreply@leaguru.jp',
     to: email,
@@ -695,6 +810,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         ${passwordToSend
           ? `<p style="color:#888;font-size:13px">※初回ログイン後にパスワードの変更をお勧めします。</p>`
           : `<p style="color:#888;font-size:13px">※パスワードをお忘れの場合は <a href="mailto:support@leaguru.jp">support@leaguru.jp</a> までご連絡ください。</p>`}
+        ${trialNote}
         <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
         <p style="color:#555;font-size:13px">
           リーグ名: ${escapeHtml(leagueName)}<br>
