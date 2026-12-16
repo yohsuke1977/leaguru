@@ -49,6 +49,10 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
     title: '利用規約 | Leaguru',
     description: 'Leaguru（野球リーグ向け公式サイト作成・運営管理サービス）の利用規約。利用登録、料金および支払い、禁止事項、サービスの変更・停止、免責事項、個人情報の取扱いなど、サービスを使う上での決まりを定めています。',
   },
+  '/success': {
+    title: 'お申し込みありがとうございます | Leaguru',
+    description: 'Leaguru のお申し込みが完了しました。管理画面の開設準備が整い次第、登録メールアドレスへご連絡します。',
+  },
   '/privacy': {
     title: 'プライバシーポリシー | Leaguru',
     description: 'Leaguru（野球リーグ向け公式サイト作成・運営管理サービス）のプライバシーポリシー。収集する情報、利用目的、第三者への提供、Cookie とアクセス解析、安全管理措置、開示・訂正・削除の請求について説明しています。',

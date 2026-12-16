@@ -18,8 +18,11 @@ if (!template.includes('<div id="root"></div>')) {
 
 const { render, getMeta, posts, PLANS } = await import(path.join(root, 'dist-server/entry-server.js'))
 
-// 静的ルート（/success は決済後ページなのでSEO不要・除外）＋ ブログ記事を動的に追加
-const baseRoutes = ['/', '/operator', '/contact', '/blog', '/terms', '/privacy', '/tokusho']
+// 静的ルート ＋ ブログ記事を動的に追加
+// /success（決済後の戻り先）も作る。検索には出さない（noindex・サイトマップに入れない）。
+// 作らないと cleanUrls の下では受け皿が無く、Vercel の素の 404 になっていた（leaguru#20・6/13〜12/17）
+const NOINDEX_ROUTES = new Set(['/success'])
+const baseRoutes = ['/', '/operator', '/contact', '/blog', '/terms', '/privacy', '/tokusho', ...NOINDEX_ROUTES]
 const blogRoutes = posts.map((p) => `/blog/${p.slug}`)
 const routes = [...baseRoutes, ...blogRoutes]
 
@@ -117,6 +120,10 @@ function applyHead(html, url) {
     html = html.replace(/(<meta property="og:description" content=")[^"]*(")/, `$1${d}$2`)
     html = html.replace(/(<meta name="twitter:title" content=")[^"]*(")/, `$1${escAttr(meta.title)}$2`)
     html = html.replace(/(<meta name="twitter:description" content=")[^"]*(")/, `$1${d}$2`)
+  }
+  if (NOINDEX_ROUTES.has(url)) {
+    html = html.replace('</head>', '<meta name="robots" content="noindex" />\n</head>')
+    html = html.replace(/<link rel="canonical"[^>]*>\n?/, '')
   }
   // GEO: JSON-LD（トップ=SoftwareApplication+Organization / 記事=BlogPosting+FAQPage）
   const jsonLd = buildJsonLd(url)
