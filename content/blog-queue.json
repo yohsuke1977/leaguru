@@ -390,9 +390,11 @@
     {
       "keyword": "プロ野球 ノーゲーム",
       "angle": "検索クエリ「プロ野球 ノーゲーム」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-14"
+      "addedAt": "2026-12-14",
+      "slug": "pro-baseball-no-game-what-is",
+      "publishedAt": "2026-12-16"
     },
     {
       "keyword": "規定打席 何打席",
