@@ -399,9 +399,11 @@
     {
       "keyword": "規定打席 何打席",
       "angle": "検索クエリ「規定打席 何打席」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-14"
+      "addedAt": "2026-12-14",
+      "slug": "qualifying-pa-number-answer",
+      "publishedAt": "2026-12-18"
     },
     {
       "keyword": "規定打席 いくつ",
