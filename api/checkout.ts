@@ -8,6 +8,8 @@ import { applyInputProblem } from '../src/lib/applyInput.js'
 // apiVersion を明示pin。SDK更新で既定APIが変わると型エラーになり、変更に必ず気づける
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2026-04-22.dahlia' })
 
+const LEGAL_BASE = 'https://leaguru.jp'
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
@@ -70,6 +72,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     success_url: `${process.env.APP_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${process.env.APP_URL}/#apply`,
     locale: 'ja',
+    // 申込が確定するのはこの決済画面なので、ボタンのそばにも同じ案内を出す（leaguru#21）。
+    // 申込ごとに渡す方法なので、同じ Stripe を使う他の製品の決済画面には影響しない
+    custom_text: {
+      submit: {
+        message: `30日間の無料お試しが終わると、ご登録のカードに初年度の年額 ${plan.priceLabel}（税込）を請求し、以降は1年ごとに自動で更新・請求します。お試し中に管理画面の「契約管理」から解約すれば料金はかかりません。お支払い後の返金は原則として承っておりません。お申し込みにより、[利用規約](${LEGAL_BASE}/terms)と[プライバシーポリシー](${LEGAL_BASE}/privacy)に同意したものとみなします。[特定商取引法に基づく表記](${LEGAL_BASE}/tokusho)`,
+      },
+    },
   })
 
   res.json({ url: session.url })

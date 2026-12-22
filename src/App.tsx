@@ -714,7 +714,14 @@ function ApplicationForm() {
                       ? `30日無料で試す → 決済へ進む(${PLAN_BY_KEY[form.size].priceLabel} / 年)`
                       : '30日無料で試す → 決済へ進む'}{!loading && <Icon name="arrow-right" size={18} />}
                 </button>
-                <p className="form-note"><Icon name="lock" size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />この後 Stripe の安全な決済画面へ遷移します · <a href="/privacy" style={{ textDecoration: 'underline' }}>プライバシーポリシー</a></p>
+                <p className="form-note"><Icon name="lock" size={11} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />この後 Stripe の安全な決済画面へ遷移します</p>
+                {/* 規約と自動更新の案内（leaguru#21）。入力中の内容が消えないよう別タブで開く。文を変えるときは api/checkout.ts（決済画面の案内）もそろえる */}
+                <p className="form-note" style={{ lineHeight: 1.8, textAlign: 'left' }}>
+                  30日間の無料お試しが終わると、ご登録のカードに初年度の年額を請求し、以降は1年ごとに自動で更新・請求します。お試し中に解約すれば料金はかかりません。お支払い後の返金は原則として承っておりません。
+                </p>
+                <p className="form-note" style={{ lineHeight: 1.8, textAlign: 'left' }}>
+                  お申し込みにより、<a href="/terms" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>利用規約</a>と<a href="/privacy" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>プライバシーポリシー</a>に同意したものとみなします。<a href="/tokusho" target="_blank" rel="noopener" style={{ textDecoration: 'underline' }}>特定商取引法に基づく表記</a>
+                </p>
               </form>
           </div>
         </div>
