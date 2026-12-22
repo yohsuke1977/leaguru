@@ -15,7 +15,7 @@ import path from 'node:path';
 const ROOT = new URL('..', import.meta.url).pathname;
 const BLOG_DIR = path.join(ROOT, 'content/blog');
 const QUEUE = path.join(ROOT, 'content/blog-queue.json');
-const MODEL = process.env.BLOG_MODEL || 'claude-sonnet-4-6';
+const MODEL = process.env.BLOG_MODEL || 'claude-sonnet-5-6';
 
 // --- .env 読み込み（ローカル用・CIはSecretで注入される） ---
 function loadEnv(p) {
@@ -110,13 +110,15 @@ async function callClaude(feedback) {
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 8000,
+      max_tokens: 16000,
       system: SYSTEM,
       messages: [{ role: 'user', content: user }],
     }),
   });
   if (!res.ok) throw new Error(`Anthropic HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = await res.json();
+  // Sonnet 5.6 は考える分も max_tokens に含まれる。途中で切れた・断られた出力を記事にしない（2026-12-22）
+  if (data.stop_reason !== 'end_turn') throw new Error(`出力が途中で終わった（stop_reason=${data.stop_reason}）`);
   const text = (data.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
   // ---META--- の1行JSON と ---BODY--- 以降の生Markdown に分けて取り出す（本文をJSONに入れない＝エスケープ事故回避）
   const bodyIdx = text.indexOf('---BODY---');
