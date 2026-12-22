@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
+import { sendMail } from '../src/lib/mail.js'
 import { executeLeagueDeletion, planLeagueDeletion } from '../src/lib/leagueDeletion.js'
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -78,10 +79,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 }
 
 async function notify(subject: string, lines: string[]) {
-  await resend.emails.send({
+  await sendMail(resend, `自動削除の結果「${subject}」`, {
     from: 'noreply@leaguru.jp',
     to: 'support@leaguru.jp',
     subject,
     text: lines.join('\n'),
-  }).catch(err => console.error('Cleanup notify error:', err))
+  })
 }

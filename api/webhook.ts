@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { isPlanKey, PLAN_BY_KEY, planForTeamCount } from '../src/lib/plans.js'
 import { escapeHtml } from '../src/lib/applyInput.js'
+import { sendMail, type MailResult } from '../src/lib/mail.js'
 
 // apiVersion を明示pin。SDK更新で既定APIが変わると型エラーになり、変更に必ず気づける
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, { apiVersion: '2026-04-22.dahlia' })
@@ -137,6 +138,27 @@ function formatJaDate(unixSec: number): string {
   return new Date(unixSec * 1000).toLocaleDateString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'long', day: 'numeric' })
 }
 
+// お客さんへのお知らせの宛先。管理画面の連絡先メールが空なら、Stripe に登録されたメールを使う
+async function customerEmail(leagueId: number, customerId: string): Promise<string> {
+  const { data, error } = await supabase
+    .from('site_settings')
+    .select('value')
+    .eq('league_id', leagueId)
+    .eq('key', 'contact_email')
+    .maybeSingle()
+  check(error, '連絡先メールの取得')
+  const saved = (data as { value: string } | null)?.value?.trim()
+  if (saved) return saved
+  const customer = await stripe.customers.retrieve(customerId)
+  return ('deleted' in customer && customer.deleted) ? '' : (customer.email ?? '')
+}
+
+// お客さんへのメールの結果を、運営あてのメールに載せる文にする（leaguru#22）
+function deliveryNote(to: string, result: MailResult | null): string {
+  if (!result) return '❌ 届いていません（連絡先メールも Stripe のメールも無い）'
+  return result.ok ? `送信（${to}）` : `❌ 届いていません（${to}・${result.reason}）`
+}
+
 // お試し終了のお知らせを送らない理由（送ってよいなら null）。leaguru#19
 export function trialReminderSkipReason(sub: Pick<Stripe.Subscription, 'status' | 'trial_end' | 'cancel_at_period_end' | 'cancel_at' | 'metadata'>): string | null {
   if (sub.status !== 'trialing') return `お試し中ではない（${sub.status}）`
@@ -182,14 +204,8 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         .maybeSingle()
       check(lErr, 'リーグの取得')
       if (league) {
-        const { data: settings, error: sErr } = await supabase
-          .from('site_settings')
-          .select('value')
-          .eq('league_id', league.id)
-          .eq('key', 'contact_email')
-          .maybeSingle()
-        check(sErr, '連絡先メールの取得')
-        const adminEmail = (settings as { value: string } | null)?.value
+        const adminEmail = await customerEmail(league.id, customerId)
+        let delivered: MailResult | null = null
         if (adminEmail) {
           // お客さんが自分で払い直せるように、Stripe の請求書ページへのリンクを付ける（leaguru#17）。
           // そこで別のカードを入れて払える。払ったカードは invoice.paid で翌年からの既定にする
@@ -199,7 +215,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
                 <p style="margin:24px 0"><a href="${escapeHtml(payUrl)}" style="background:#16a34a;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">お支払いページを開く</a></p>
                 <p style="font-size:12px;color:#888;word-break:break-all">${escapeHtml(payUrl)}</p>`
             : `<p>お手数ですが、<a href="mailto:support@leaguru.jp">support@leaguru.jp</a> までご連絡ください。お支払い方法の変更をご案内します。</p>`
-          await resend.emails.send({
+          delivered = await sendMail(resend, `支払い失敗のお知らせ ${league.slug}`, {
             from: 'noreply@leaguru.jp',
             to: adminEmail,
             subject: `【Leaguru】お支払いに失敗しました — ${league.name}`,
@@ -213,27 +229,31 @@ async function route(event: Stripe.Event, res: VercelResponse) {
                 <p style="color:#aaa;font-size:12px">Leaguru サポート: support@leaguru.jp</p>
               </div>
             `,
-          }).catch(err => console.error('Payment failed email error:', err))
+          })
+          // まだ誰にも送っていないので、500 でやり直してもらっても二重に届かない（leaguru#22）
+          if (!delivered.ok && delivered.retryable) throw new Error(`支払い失敗のお知らせの送信失敗: ${league.slug} ${delivered.reason}`)
         }
         // 運営にも知らせる（#15）。Stripe は数日おきにやり直し、そのたびに届くので1回目だけ。
         // 知らせないと、気づくのは Stripe があきらめて停止の通知が来たとき（＝もう止まっている）
-        if ((invoice.attempt_count ?? 1) <= 1) {
-          await resend.emails.send({
+        // 2回目以降でも、お客さんに届いていないなら知らせる
+        if ((invoice.attempt_count ?? 1) <= 1 || !delivered?.ok) {
+          // ここが失敗しても 500 にはしない（やり直すとお客さんに二重に届く）。ログには残る
+          await sendMail(resend, `支払い失敗の運営通知 ${league.slug}`, {
             from: 'noreply@leaguru.jp',
             to: 'support@leaguru.jp',
             subject: `【要対応】更新の支払いに失敗 — ${league.name}`,
             text: [
-              '年額の支払いが失敗しました。Stripe が数日おきにやり直します（この通知は1回目だけ）。',
+              '年額の支払いが失敗しました。Stripe が数日おきにやり直します（お客さんに届いていれば、この通知は1回目だけ）。',
               'カードの更新忘れなら、こちらから一声かけると解約を防げるかもしれません。',
               '',
               `リーグ: ${league.name}`,
               `スラグ: ${league.slug}`,
               `請求額: ¥${(invoice.amount_due ?? 0).toLocaleString('ja-JP')}`,
               `試行回数: ${invoice.attempt_count ?? '不明'}`,
-              `お客さんへの通知: ${adminEmail ? `送信（${adminEmail}）` : '連絡先メール未設定のため送っていない'}`,
+              `お客さんへの通知: ${deliveryNote(adminEmail, delivered)}`,
               `請求書: ${invoice.hosted_invoice_url ?? 'なし'}`,
             ].join('\n'),
-          }).catch(err => console.error('Admin payment failed notify error:', err))
+          })
         }
       }
     }
@@ -320,18 +340,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         return res.json({ received: true })
       }
 
-      const { data: settings, error: sErr } = await supabase
-        .from('site_settings')
-        .select('value')
-        .eq('league_id', league.id)
-        .eq('key', 'contact_email')
-        .maybeSingle()
-      check(sErr, '連絡先メールの取得')
-      let to = (settings as { value: string } | null)?.value || ''
-      if (!to) {
-        const customer = await stripe.customers.retrieve(customerId)
-        to = ('deleted' in customer && customer.deleted) ? '' : (customer.email ?? '')
-      }
+      const to = await customerEmail(league.id, customerId)
       if (!to) {
         console.error(`お試し終了のお知らせ: ${league.name} の宛先が無い（連絡先メールも Stripe のメールも空）`)
         return res.json({ received: true })
@@ -341,7 +350,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
       const amount = (item?.price?.unit_amount ?? 0) * (item?.quantity ?? 1)
       const chargeDate = formatJaDate(trialEnd!)
       const contractUrl = `https://${league.slug}.leaguru.jp/admin/contract`
-      const sent = await resend.emails.send({
+      const sent = await sendMail(resend, `お試し終了のお知らせ ${league.slug}`, {
         from: 'noreply@leaguru.jp',
         to,
         subject: `【Leaguru】無料お試しは${chargeDate}までです — ${league.name}`,
@@ -363,9 +372,9 @@ async function route(event: Stripe.Event, res: VercelResponse) {
             <p style="color:#aaa;font-size:12px">Leaguru サポート: support@leaguru.jp</p>
           </div>
         `,
-      }).catch(err => ({ data: null, error: err as unknown }))
+      })
       // 送れなかったら 500 で Stripe にやり直してもらう（まだ印を付けていないので、次は送る）
-      if (sent && 'error' in sent && sent.error) throw new Error(`お試し終了のお知らせの送信失敗: ${JSON.stringify(sent.error)}`)
+      if (!sent.ok) throw new Error(`お試し終了のお知らせの送信失敗: ${sent.reason}`)
 
       // 送った印。同じ通知がもう一度届いても二重に送らない（DB を変えずに済むよう Stripe の契約に持たせる）
       await stripe.subscriptions.update(latest.id, { metadata: { trial_reminder_sent: String(trialEnd) } })
@@ -396,7 +405,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
             // 停止を記録できないと、リーグは無料で動き続け、30日後の削除の対象にもならない。
             // お客さんへの「停止しました」は送らずに 500 を返す（Stripe がやり直す）。
             // やり直しても直らないときのために、運営にも毎回知らせる
-            await resend.emails.send({
+            await sendMail(resend, `停止の記録失敗の運営通知 ${league.slug}`, {
               from: 'noreply@leaguru.jp',
               to: 'support@leaguru.jp',
               subject: `【要対応】サービス停止の記録に失敗 — ${league.name}`,
@@ -410,21 +419,15 @@ async function route(event: Stripe.Event, res: VercelResponse) {
                 `スラグ: ${league.slug}`,
                 `エラー: ${upErr.code ?? ''} ${upErr.message}`,
               ].join('\n'),
-            }).catch(err => console.error('Suspension failure notify error:', err))
+            })
             throw new DbError(`停止の記録: ${upErr.code ?? ''} ${upErr.message}`)
           }
         }
 
-        const { data: settings, error: sErr } = await supabase
-          .from('site_settings')
-          .select('value')
-          .eq('league_id', league.id)
-          .eq('key', 'contact_email')
-          .maybeSingle()
-        check(sErr, '連絡先メールの取得')
-        const adminEmail = (settings as { value: string } | null)?.value
+        const adminEmail = await customerEmail(league.id, customerId)
+        let delivered: MailResult | null = null
         if (adminEmail) {
-          await resend.emails.send({
+          delivered = await sendMail(resend, `停止のお知らせ ${league.slug}`, {
             from: 'noreply@leaguru.jp',
             to: adminEmail,
             subject: `【Leaguru】サービスが停止されました — ${league.name}`,
@@ -440,15 +443,27 @@ async function route(event: Stripe.Event, res: VercelResponse) {
                 <p style="color:#aaa;font-size:12px">Leaguru サポート: support@leaguru.jp</p>
               </div>
             `,
-          }).catch(err => console.error('Suspension email error:', err))
+          })
+          // 届かないと、30日後に全データが消えることを知らないままになる。500 でやり直してもらう（leaguru#22）。
+          // 停止日は上で「停止済みなら書かない」ので、やり直してもずれない
+          if (!delivered.ok && delivered.retryable) throw new Error(`停止のお知らせの送信失敗: ${league.slug} ${delivered.reason}`)
         }
 
-        await resend.emails.send({
+        // ここが失敗しても 500 にはしない（やり直すとお客さんに二重に届く）。ログには残る
+        await sendMail(resend, `停止の運営通知 ${league.slug}`, {
           from: 'noreply@leaguru.jp',
           to: 'support@leaguru.jp',
-          subject: `【leaguru サービス停止】${league.name}`,
-          text: `サービスが停止されました。\n\nリーグ: ${league.name}\nスラグ: ${league.slug}\n30日後にデータ削除予定。`,
-        }).catch(err => console.error('Admin suspension notify error:', err))
+          subject: `${delivered?.ok ? '【leaguru サービス停止】' : '【要対応】停止のお知らせがお客さんに届いていません — '}${league.name}`,
+          text: [
+            `サービスが停止されました。`,
+            ``,
+            `リーグ: ${league.name}`,
+            `スラグ: ${league.slug}`,
+            `お客さんへの通知: ${deliveryNote(adminEmail, delivered)}`,
+            `30日後にデータ削除予定。`,
+            ...(delivered?.ok ? [] : [``, `→ 30日後に全データが消えることを、別の方法でお客さんに伝えてください。`]),
+          ].join('\n'),
+        })
       }
     }
     return res.json({ received: true })
@@ -482,12 +497,12 @@ async function route(event: Stripe.Event, res: VercelResponse) {
           const priceId = process.env[target.envKey]
           if (!priceId) {
             console.error(`更新時の帯見直し: Stripe Price 未設定 ${target.envKey}（league ${league.id}）`)
-            await resend.emails.send({
+            await sendMail(resend, `料金帯の変更失敗の運営通知 ${league.id}`, {
               from: 'noreply@leaguru.jp',
               to: 'support@leaguru.jp',
               subject: `【要対応】料金帯を変えられなかった — ${league.name}`,
               text: `更新前の料金帯の見直しで ${league.plan}→${target.key} にするはずが、Vercel の環境変数 ${target.envKey}（Stripe Price）が未設定で変えられませんでした。\n今の料金帯のまま更新されます。\n\nリーグ: ${league.name}（id ${league.id}）\n直近のチーム数: ${teams}`,
-            }).catch(err => console.error('Admin plan notify error:', err))
+            })
           } else {
             const item = sub.items.data[0]
             if (item) {
@@ -502,7 +517,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
               console.log(`更新時の帯見直し: ${league.name} ${league.plan}→${target.key}（直近${teams}チーム）`)
               // 運営に知らせる（#15）。上げる方向はお客さんに知らせないまま高い金額で請求することになるので【要確認】
               const up = target.price > PLAN_BY_KEY[league.plan].price
-              await resend.emails.send({
+              await sendMail(resend, `料金帯の変更の運営通知 ${league.id}`, {
                 from: 'noreply@leaguru.jp',
                 to: 'support@leaguru.jp',
                 subject: `${up ? '【要確認】料金帯を上げた' : '【お知らせ】料金帯を下げた'} — ${league.name} ${league.plan}→${target.key}`,
@@ -513,7 +528,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
                   `リーグ: ${league.name}（id ${league.id}）`,
                   `直近のチーム数: ${teams}`,
                 ].filter(Boolean).join('\n'),
-              }).catch(err => console.error('Admin plan notify error:', err))
+              })
             }
           }
         } else {
@@ -610,7 +625,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
       // 運営に知らせる（leaguru#6）。ここで止まると、お客さんは無料期間に入ったまま
       // ウェルカムメールも管理画面も届かず、こちらも気づけない
       const duplicate = leagueErr?.code === '23505' // slug の重複（leagues_slug_key）
-      await resend.emails.send({
+      const notified = await sendMail(resend, `リーグ作成失敗の運営通知 ${session.id}`, {
         from: 'noreply@leaguru.jp',
         to: 'support@leaguru.jp',
         subject: `【要対応】リーグ作成失敗 — ${leagueName}`,
@@ -627,10 +642,11 @@ async function route(event: Stripe.Event, res: VercelResponse) {
           `エラー: ${leagueErr?.code ?? ''} ${leagueErr?.message ?? '不明'}`,
           duplicate ? `\n→ URL が他のリーグと重複しています（申込の取り合い）。別のURLで手作成してください。` : '',
         ].join('\n'),
-      }).catch(err => console.error('League failure notify error:', err))
-      // 重複は何度やり直しても同じ結果なので、Stripe のやり直しを止める（通知は上で済んだ）。
+      })
+      // 重複は何度やり直しても同じ結果なので、運営に知らせられたら Stripe のやり直しを止める。
+      // 知らせられなかったときは 500 にして、通知をもう一度送る機会を作る（leaguru#22）。
       // それ以外（DB の一時的な不調など）は 500 にしてやり直してもらう
-      if (duplicate) return res.json({ received: true, leagueCreated: false })
+      if (duplicate && (notified.ok || !notified.retryable)) return res.json({ received: true, leagueCreated: false })
       return res.status(500).json({ error: 'League creation failed' })
     }
     league = created
@@ -741,7 +757,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
   }
 
   // 7. 運営者への申し込み通知
-  await resend.emails.send({
+  await sendMail(resend, `新規申込の運営通知 ${league.slug}`, {
     from: 'noreply@leaguru.jp',
     to: 'support@leaguru.jp',
     subject: `【leaguru 新規申し込み】${leagueName}`,
@@ -762,7 +778,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         `→ Vercel の league-saas プロジェクトの Domains に ${subdomain} を手で追加してください`,
       ]),
     ].join('\n'),
-  }).catch(err => console.error('Admin notify error:', err))
+  })
 
   // 8. ウェルカムメール送信
   // ここで throw すると500になり、Stripeのリトライ時には上の「完了済み」判定に
@@ -789,7 +805,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
     }
   }
 
-  const welcome = await resend.emails.send({
+  const welcome = await sendMail(resend, `ウェルカムメール ${league.slug}`, {
     from: 'noreply@leaguru.jp',
     to: email,
     subject: `【Leaguru】${leagueName} の管理画面が開設されました`,
@@ -821,11 +837,10 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         <p style="color:#aaa;font-size:12px">Leaguru サポート: support@leaguru.jp</p>
       </div>
     `,
-  }).catch(err => ({ error: err as unknown }))
+  })
 
-  if (welcome && 'error' in welcome && welcome.error) {
-    console.error('ウェルカムメール送信失敗（要手動対応）:', league.slug, email, welcome.error)
-    await resend.emails.send({
+  if (!welcome.ok) {
+    await sendMail(resend, `ウェルカムメール失敗の運営通知 ${league.slug}`, {
       from: 'noreply@leaguru.jp',
       to: 'support@leaguru.jp',
       subject: `【要対応】ウェルカムメール送信失敗: ${leagueName}`,
@@ -834,6 +849,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
         `申込者へのウェルカムメールだけ送信に失敗しました。`,
         ``,
         `宛先: ${email}`,
+        `エラー: ${welcome.reason}`,
         `スラグ: ${league.slug}`,
         `管理画面: https://${league.slug}.leaguru.jp/admin/login`,
         ``,
@@ -843,7 +859,7 @@ async function route(event: Stripe.Event, res: VercelResponse) {
           : [`既存アカウントにつないだので、パスワードはご本人が今お使いのものです。`,
              `管理画面のURLだけ手動で案内してください。`]),
       ].join('\n'),
-    }).catch(err => console.error('サポート通知も失敗:', err))
+    })
   }
 
   res.json({ received: true })
