@@ -2,6 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 import { Resend } from 'resend'
 import { sendMail } from '../src/lib/mail.js'
+import { deleteLeagueFiles, planLeagueFiles } from '../src/lib/leagueFiles.js'
 import { executeLeagueDeletion, planLeagueDeletion } from '../src/lib/leagueDeletion.js'
 
 const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
@@ -13,6 +14,9 @@ const resend = new Resend(process.env.RESEND_API_KEY!)
  *
  * 消し方は src/lib/leagueDeletion.ts（leaguru#7）。1つでも失敗したらそのリーグは「削除済み」に数えず、
  * 消した日・失敗した日は support@ に結果をメールする（以前は結果を見ずに全件「削除済み」と記録していた）。
+ *
+ * 画像のファイルは行の URL を手がかりに探すので、必ず **ファイル → 行** の順（src/lib/leagueFiles.ts・leaguru#23）。
+ * ファイルで失敗したら行には触れず、翌日の実行でやり直す。
  *
  * ⚠️ ログインのアカウント（Supabase の auth ユーザー）は消さない（league_admins の紐付けだけ消える）。
  *    取り消せない操作なので、消すかどうかは運営が判断する（メールに管理者の数を載せる）。
@@ -52,14 +56,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { count: admins } = await supabase.from('league_admins').select('user_id', { count: 'exact', head: true }).eq('league_id', league.id)
     try {
       const steps = await planLeagueDeletion(supabase, league.id)
+      const plan = await planLeagueFiles(supabase, process.env.SUPABASE_URL!, league.id)
+      const images = await deleteLeagueFiles(supabase, plan.files)
+      if (!images.ok) {
+        console.error(`League file deletion failed: ${league.slug}`, images.error)
+        failed.push(`・${league.name}（${league.slug}）: 画像の削除で失敗 — ${images.error}\n  ここまでに消したもの: 画像 ${images.deleted}件（データの行は消していません）`)
+        continue
+      }
+      const skipped = plan.skipped.map(f => `\n  残した画像: ${f.bucket}/${f.path}（${f.reason}）`).join('')
       const result = await executeLeagueDeletion(supabase, steps)
-      const counts = Object.entries(result.deleted).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`).join('・') || 'なし'
+      const counts = [`画像 ${images.deleted}件`, ...Object.entries(result.deleted).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`)].join('・')
       if (result.ok) {
         console.log(`Deleted league: ${league.name} (${league.slug})`, result.deleted)
-        done.push(`・${league.name}（${league.slug}・停止 ${league.suspended_at?.slice(0, 10)}）: ${counts}／ログインアカウント ${admins ?? 0}件は残しています`)
+        done.push(`・${league.name}（${league.slug}・停止 ${league.suspended_at?.slice(0, 10)}）: ${counts}／ログインアカウント ${admins ?? 0}件は残しています${skipped}`)
       } else {
         console.error(`League deletion failed: ${league.slug} at ${result.failedTable}`, result.error)
-        failed.push(`・${league.name}（${league.slug}）: 「${result.failedTable}」で失敗 — ${result.error}\n  ここまでに消したもの: ${counts}`)
+        failed.push(`・${league.name}（${league.slug}）: 「${result.failedTable}」で失敗 — ${result.error}\n  ここまでに消したもの: ${counts}${skipped}`)
       }
     } catch (e) {
       console.error(`League deletion failed: ${league.slug}`, e)
