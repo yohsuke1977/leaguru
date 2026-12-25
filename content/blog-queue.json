@@ -426,9 +426,11 @@
     {
       "keyword": "同率一位",
       "angle": "検索クエリ「同率一位」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-21"
+      "addedAt": "2026-12-21",
+      "slug": "tied-for-first-place-meaning-champion",
+      "publishedAt": "2026-12-25"
     },
     {
       "keyword": "同率1位とは",
