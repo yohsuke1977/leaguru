@@ -11,7 +11,7 @@ export default function SiteFooter() {
               <div className="brand-mark"><Icon name="ball" size={18} stroke={1.8} /></div>
               <div className="brand-text"><span className="en">Leaguru</span><span className="jp">リーグル</span></div>
             </div>
-            <p>野球リーグの公式サイト作成・運営管理サービス。草野球から少年野球、社会人リーグまで、全国で導入いただいています。</p>
+            <p>野球リーグの公式サイト作成・運営管理サービス。草野球から少年野球、社会人リーグまで、規模を問わずお使いいただけます。</p>
           </div>
           <div className="foot-col"><h4>サービス</h4><ul><li><a href="/#features">機能一覧</a></li><li><a href="/#pricing">料金</a></li><li><a href="/blog">ブログ</a></li></ul></div>
           <div className="foot-col"><h4>サポート</h4><ul><li><a href="/contact">お問い合わせ</a></li><li><a href="/#faq">よくあるご質問</a></li><li><a href="/#how">使い方</a></li></ul></div>

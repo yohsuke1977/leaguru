@@ -473,7 +473,7 @@ function Pricing() {
         <div className="plan-grid reveal">
           {PLANS.map(plan => (
             <div className={'plan-tile' + (plan.key === 'small' ? ' plan-tile-pick' : '')} key={plan.key}>
-              {plan.key === 'small' && <span className="plan-pick">いちばん多い規模</span>}
+              {plan.key === 'small' && <span className="plan-pick">草野球リーグに多い規模</span>}
               <div className="plan-teams">{plan.teamsLabel}</div>
               <div className="plan-price">{plan.priceLabel}<span className="per">/ 年</span></div>
               <div className="plan-tax">税込・1リーグあたり</div>
@@ -504,7 +504,7 @@ function FAQ() {
   const items = [
     { q: '無料トライアルはありますか？', a: 'はい、30日間の無料トライアルをご用意しています。お申し込み時にクレジットカードを登録いただきますが、30日以内に解約いただければ費用は一切かかりません。トライアル期間中もすべての機能をお使いいただけます。' },
     { q: '専門的な知識は必要ですか？', a: 'いいえ、不要です。普段スマートフォンやパソコンをお使いの方であれば、どなたでもご利用いただけます。管理画面はフォームに沿って入力する形式で、HTMLやプログラミングの知識は一切必要ありません。' },
-    { q: 'スマホから管理できますか？', a: 'はい、可能です。管理画面・公開サイトともにスマートフォンに完全対応しています。試合直後にスマホからスコアを入力する、といった使い方をされている運営者の方が多いです。' },
+    { q: 'スマホから管理できますか？', a: 'はい、可能です。管理画面・公開サイトともにスマートフォンに完全対応しています。試合直後に、グラウンドからスマホでスコアを入力することもできます。' },
     { q: '途中で解約できますか？', a: 'はい、いつでも解約いただけます。年額制ですが、ご利用期間の残月分について日割りでのご返金には対応しておりませんので、その点のみご了承ください。' },
     { q: '独自ドメインは使えますか？', a: 'はい、対応しています。標準では ◯◯.leaguru.jp 形式の専用URLをご利用いただけます。すでにお持ちのドメイン（例: sbl-kobe.com）をお使いになりたい場合も、お申し込み後のセットアップ時にご相談ください。追加料金なしで設定いたします。' },
     { q: '複数のリーグを管理できますか？', a: '複数リーグを管理される場合は、リーグごとにお申し込みいただく形となります。連盟様向けに、複数リーグをまとめて管理できるプランも準備中です。お気軽にご相談ください。' },
@@ -785,7 +785,7 @@ function Footer() {
               <div className="brand-mark"><Icon name="ball" size={18} stroke={1.8} /></div>
               <div className="brand-text"><span className="en">Leaguru</span><span className="jp">リーグル</span></div>
             </div>
-            <p>野球リーグの公式サイト作成・運営管理サービス。草野球から少年野球、社会人リーグまで、全国で導入いただいています。</p>
+            <p>野球リーグの公式サイト作成・運営管理サービス。草野球から少年野球、社会人リーグまで、規模を問わずお使いいただけます。</p>
           </div>
           <div className="foot-col"><h4>サービス</h4><ul><li><a href="#features">機能一覧</a></li><li><a href="#pricing">料金</a></li><li><a href="/blog">ブログ</a></li></ul></div>
           <div className="foot-col"><h4>サポート</h4><ul><li><a href="/contact">お問い合わせ</a></li><li><a href="#faq">よくあるご質問</a></li><li><a href="#how">使い方</a></li></ul></div>
