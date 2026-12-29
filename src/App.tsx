@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import Icon from './components/Icon'
 import './leaguru.css'
-import { PLANS, PLAN_BY_KEY, isPlanKey, MIN_PRICE_LABEL } from './lib/plans'
-import { APPLY_MAX } from './lib/applyInput'
+import { PLANS, PLAN_BY_KEY, isPlanKey, MIN_PRICE_LABEL, type PlanKey } from './lib/plans'
+import { APPLY_DRAFT_KEY, APPLY_MAX } from './lib/applyInput'
 
 const ACCENT = { accent: '#ef7f2c', accentSoft: '#fde7d4', accentDeep: '#c9601a', accentInk: '#ffffff' }
 
@@ -456,7 +456,7 @@ function HowItWorks() {
 
 /* Testimonials — ユーザー獲得後に実際の声で復活。コードは memory/project_lp_hidden_sections.md に保存済み */
 
-function Pricing() {
+function Pricing({ onPick }: { onPick: (key: PlanKey) => void }) {
   const features = [
     '30日間無料トライアル', 'リーグ専用の公式サイト', '順位表・成績の自動集計', '試合日程・お知らせ機能',
     '管理画面', 'スマートフォン完全対応', 'メールサポート',
@@ -477,7 +477,7 @@ function Pricing() {
               <div className="plan-teams">{plan.teamsLabel}</div>
               <div className="plan-price">{plan.priceLabel}<span className="per">/ 年</span></div>
               <div className="plan-tax">税込・1リーグあたり</div>
-              <a className="btn btn-primary plan-cta" href="#apply">このプランで申し込む</a>
+              <a className="btn btn-primary plan-cta" href="#apply" onClick={() => onPick(plan.key)}>このプランで申し込む</a>
             </div>
           ))}
         </div>
@@ -557,11 +557,25 @@ function ContactCTA() {
 
 type SlugStatus = 'idle' | 'checking' | 'available' | 'taken' | 'invalid' | 'reserved' | 'error'
 
-function ApplicationForm() {
-  const [form, setForm] = useState({ leagueName: '', contact: '', email: '', phone: '', size: '', slug: '' })
+const EMPTY_DRAFT = { leagueName: '', contact: '', email: '', phone: '', slug: '', size: '' }
+
+// 決済画面へ進む直前の入力。無い・壊れている・使えないときは空
+function readDraft(): typeof EMPTY_DRAFT {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(APPLY_DRAFT_KEY) || 'null') ?? {}
+    return Object.fromEntries(Object.keys(EMPTY_DRAFT).map(k => [k, typeof v[k] === 'string' ? v[k] : ''])) as typeof EMPTY_DRAFT
+  } catch { return EMPTY_DRAFT }
+}
+
+// size（選んだプラン）は料金表のボタンからも選べるので、親が持つ
+function ApplicationForm({ size, onSize }: { size: string; onSize: (key: PlanKey) => void }) {
+  const [form, setForm] = useState(() => {
+    const d = readDraft()
+    return { leagueName: d.leagueName, contact: d.contact, email: d.email, phone: d.phone, slug: d.slug }
+  })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [slugStatus, setSlugStatus] = useState<SlugStatus>('idle')
+  const [slugStatus, setSlugStatus] = useState<SlugStatus>(form.slug ? 'checking' : 'idle')
   const slugTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // いま確かめている URL。返事が遅れて届いたとき、前に入れた URL の結果で表示を上書きしないため（#14）
   const slugLatest = useRef('')
@@ -575,20 +589,39 @@ function ApplicationForm() {
     if (!v) { setSlugStatus('idle'); return }
     if (!/^[a-z0-9][a-z0-9-]{1,18}[a-z0-9]$/.test(v)) { setSlugStatus('invalid'); return }
     setSlugStatus('checking')
-    slugTimer.current = setTimeout(async () => {
-      // 通信やサーバーの失敗で「確認中...」のまま止まると、申込ボタンも押せないままになる（#14）
-      let next: SlugStatus
-      try {
-        const res = await fetch(`/api/check-slug?slug=${encodeURIComponent(v)}`)
-        if (!res.ok) throw new Error(`check-slug ${res.status}`)
-        const { available, reason } = await res.json()
-        next = available ? 'available' : (reason === 'reserved' ? 'reserved' : 'taken')
-      } catch {
-        next = 'error'
-      }
-      if (slugLatest.current === v) setSlugStatus(next)
-    }, 600)
+    slugTimer.current = setTimeout(() => checkSlug(v), 600)
   }
+
+  const checkSlug = async (v: string) => {
+    // 通信やサーバーの失敗で「確認中...」のまま止まると、申込ボタンも押せないままになる（#14）
+    let next: SlugStatus
+    try {
+      const res = await fetch(`/api/check-slug?slug=${encodeURIComponent(v)}`)
+      if (!res.ok) throw new Error(`check-slug ${res.status}`)
+      const { available, reason } = await res.json()
+      next = available ? 'available' : (reason === 'reserved' ? 'reserved' : 'taken')
+    } catch {
+      next = 'error'
+    }
+    if (slugLatest.current === v) setSlugStatus(next)
+  }
+
+  // 決済画面から戻ってきたとき。復元した URL は、その間にほかの申込で使われたかもしれないので確かめ直す
+  useEffect(() => {
+    if (!form.slug) return
+    // 描き直しで位置がずれるので、フォームの頭に合わせ直す
+    if (location.hash === '#apply') document.getElementById('apply')?.scrollIntoView({ behavior: 'instant' })
+    slugLatest.current = form.slug
+    checkSlug(form.slug)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 開いたときの1回だけ
+  }, [])
+
+  // ブラウザの「戻る」で画面がそのまま復元されると「移動中...」のまま止まるので解除する
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) setLoading(false) }
+    window.addEventListener('pageshow', onShow)
+    return () => window.removeEventListener('pageshow', onShow)
+  }, [])
 
   const slugMessage = {
     idle:      null,
@@ -601,7 +634,15 @@ function ApplicationForm() {
   }[slugStatus]
 
   // リーグ規模＝課金プラン。未選択のまま決済に進ませない
-  const canSubmit = !loading && form.slug && slugStatus === 'available' && isPlanKey(form.size)
+  // ボタンが押せない間は、ブラウザの「入力してください」も出ない。足りない項目を全部ここで知らせる（#26）
+  const missing = [
+    !form.leagueName.trim() && 'リーグ名',
+    !form.contact.trim() && '担当者名',
+    !form.email.trim() && 'メールアドレス',
+    slugStatus !== 'available' && (!form.slug ? 'サイトURL' : slugStatus === 'checking' ? 'サイトURL（確認中）' : 'サイトURL（入れ直してください）'),
+    !isPlanKey(size) && 'リーグ規模',
+  ].filter((v): v is string => !!v)
+  const canSubmit = !loading && missing.length === 0
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -617,7 +658,7 @@ function ApplicationForm() {
       res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, attribution }),
+        body: JSON.stringify({ ...form, size, attribution }),
       })
     } catch {
       setError('通信に失敗しました。電波の良いところでもう一度お試しください。')
@@ -637,6 +678,7 @@ function ApplicationForm() {
       setLoading(false)
       return
     }
+    try { sessionStorage.setItem(APPLY_DRAFT_KEY, JSON.stringify({ ...form, size })) } catch { /* 保存できなくても申込は通す */ }
     window.location.href = url
   }
   return (
@@ -696,7 +738,7 @@ function ApplicationForm() {
                   <label>リーグ規模(チーム数) <span className="req">必須</span></label>
                   <div className="form-segments">
                     {PLANS.map(plan => (
-                      <button type="button" key={plan.key} className={'form-seg' + (form.size === plan.key ? ' active' : '')} onClick={() => set('size', plan.key)}>
+                      <button type="button" key={plan.key} className={'form-seg' + (size === plan.key ? ' active' : '')} onClick={() => onSize(plan.key)}>
                         <div className="top">{plan.teamsLabel}</div>
                         <div>{plan.priceLabel}<span style={{ fontSize: 11, opacity: .7 }}>/年</span></div>
                       </button>
@@ -707,11 +749,14 @@ function ApplicationForm() {
                   </p>
                 </div>
                 {error && <p style={{ color: '#ef4444', fontSize: 13, margin: '8px 0 0' }}>{error}</p>}
-                <button type="submit" disabled={!canSubmit} className="btn btn-primary btn-lg form-submit">
+                {!loading && missing.length > 0 && (
+                  <p className="form-missing" id="apply-missing" aria-live="polite">あと：{missing.join('・')}</p>
+                )}
+                <button type="submit" disabled={!canSubmit} aria-describedby={missing.length ? 'apply-missing' : undefined} className="btn btn-primary btn-lg form-submit">
                   {loading
                     ? '決済ページへ移動中...'
-                    : isPlanKey(form.size)
-                      ? `30日無料で試す → 決済へ進む(${PLAN_BY_KEY[form.size].priceLabel} / 年)`
+                    : isPlanKey(size)
+                      ? `30日無料で試す → 決済へ進む(${PLAN_BY_KEY[size].priceLabel} / 年)`
                       : '30日無料で試す → 決済へ進む'}{!loading && <Icon name="arrow-right" size={18} />}
                 </button>
                 <p className="form-note"><Icon name="lock" size={11} style={{ display: 'inline', verticalAlign: 'middle', marginRight: 4 }} />この後 Stripe の安全な決済画面へ遷移します</p>
@@ -801,6 +846,7 @@ function Footer() {
 }
 
 export default function App() {
+  const [size, setSize] = useState(() => readDraft().size)
   useEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--accent',      ACCENT.accent)
@@ -822,11 +868,11 @@ export default function App() {
         <UseCases />
         <HowItWorks />
         {/* <Testimonials /> — ユーザー獲得後に実際の声に差し替えて復活 */}
-        <Pricing />
+        <Pricing onPick={setSize} />
         {/* <News /> — コンテンツができたら復活 */}
         <FAQ />
         <ContactCTA />
-        <ApplicationForm />
+        <ApplicationForm size={size} onSize={setSize} />
         <CTAStrip />
         <EcosystemSection />
       </main>

@@ -19,6 +19,10 @@ export function applyInputProblem(input: Record<string, unknown>): string | null
   return null
 }
 
+// 決済画面から戻ったときに入力を復元するための一時保存（leaguru#26）。
+// 名前や連絡先が入るので、タブを閉じれば消える sessionStorage に置き、申込が終わったら消す
+export const APPLY_DRAFT_KEY = 'lg_apply'
+
 // HTML メールに入れる値は必ずこれを通す。申込の入力は本人確認なしで他人のアドレスに届くので、
 // 通さないとリーグ名に入れたリンクやタグがそのまま Leaguru のメールとして届いてしまう
 export function escapeHtml(v: unknown): string {

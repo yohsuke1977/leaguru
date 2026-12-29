@@ -148,6 +148,25 @@ section {
   color: var(--accent-ink);
   box-shadow: 0 8px 20px -6px color-mix(in oklab, var(--accent) 70%, black);
 }
+/* 押せない状態。色が同じままだと、押しても反応しない故障に見える（#26） */
+button.btn-primary:disabled, button.btn-primary:disabled:hover {
+  background: #e2e6ee;
+  color: #5b6475;
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+.form-missing {
+  margin: 14px 0 -4px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
 .btn-primary:hover {
   background: var(--accent-deep);
   box-shadow: 0 12px 24px -6px color-mix(in oklab, var(--accent) 80%, black);

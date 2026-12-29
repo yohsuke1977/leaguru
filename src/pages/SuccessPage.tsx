@@ -1,4 +1,9 @@
+import { useEffect } from 'react'
+import { APPLY_DRAFT_KEY } from '../lib/applyInput'
+
 export default function SuccessPage() {
+  // 申込が終わったので、フォームの一時保存（名前・連絡先）を消す
+  useEffect(() => { try { sessionStorage.removeItem(APPLY_DRAFT_KEY) } catch { /* 使えない環境なら保存もされていない */ } }, [])
   return (
     <div style={{
       minHeight: '100vh', background: '#f4f6fa',
