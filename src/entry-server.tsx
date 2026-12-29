@@ -2,12 +2,21 @@ import { StrictMode } from 'react'
 import { renderToString } from 'react-dom/server'
 import { StaticRouter } from 'react-router'
 import AppRoutes from './AppRoutes.tsx'
-import { posts, getPost } from './lib/posts.ts'
-
-export { posts }
+import { posts as index, getPost, getPostHtml, loadPostHtml } from './lib/posts.ts'
+import { loadBlog } from './lib/blogLoader.ts'
 // 構造化データ（prerender の JSON-LD）の価格を plans.ts から取るため
 import { PLANS } from './lib/plans'
 export { PLANS }
+
+// 描く前に、ブログのページと全記事の本文を読み込んでおく（renderToString は読み込みを待てない）
+await loadBlog('/blog')
+await Promise.all(index.map((p) => loadPostHtml(p.slug)))
+// 本文付きの全記事（prerender の構造化データ用）。本文が無ければ、中身の無いページを公開しないようビルドを止める
+export const posts = index.map((p) => {
+  const html = getPostHtml(p.slug)
+  if (!html) throw new Error(`記事の本文を読み込めません: ${p.slug}`)
+  return { ...p, html }
+})
 
 // ビルド時プリレンダリング用。指定URLのHTML文字列を返す（ブラウザ不要）。
 export function render(url: string): string {

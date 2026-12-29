@@ -6,8 +6,7 @@ import PrivacyPage from './pages/PrivacyPage'
 import TokushoPage from './pages/TokushoPage'
 import OperatorPage from './pages/OperatorPage'
 import SuccessPage from './pages/SuccessPage'
-import BlogListPage from './pages/BlogListPage'
-import BlogPostPage from './pages/BlogPostPage'
+import BlogRoute from './components/BlogRoute'
 
 // クライアント（main.tsx）とプリレンダリング（entry-server.tsx）で共有するルート定義
 export default function AppRoutes() {
@@ -20,8 +19,8 @@ export default function AppRoutes() {
       <Route path="/privacy"  element={<PrivacyPage />} />
       <Route path="/tokusho"  element={<TokushoPage />} />
       <Route path="/operator" element={<OperatorPage />} />
-      <Route path="/blog"        element={<BlogListPage />} />
-      <Route path="/blog/:slug"  element={<BlogPostPage />} />
+      <Route path="/blog"        element={<BlogRoute page="BlogListPage" />} />
+      <Route path="/blog/:slug"  element={<BlogRoute page="BlogPostPage" />} />
     </Routes>
   )
 }

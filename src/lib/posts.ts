@@ -1,58 +1,24 @@
-import { marked } from 'marked'
+import index from 'virtual:blog-index'
 
-export interface Post {
-  slug: string
-  title: string
-  description: string
-  date: string
-  tags: string[]
-  html: string
-}
+// ⚠️ このファイルはブログのページからだけ読むこと。App など共通の画面から import すると、
+//    全ページで記事の一覧が読み込まれる（leaguru#25）。変換は vite.blog.ts
+export type PostMeta = (typeof index)[number]
 
-// content/blog/*.md をビルド時に読み込み（クライアント・SSR両対応）
-const modules = import.meta.glob('../../content/blog/*.md', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>
+export const posts: PostMeta[] = index
 
-function parseFrontmatter(raw: string): { data: Record<string, string | string[]>; body: string } {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(raw)
-  if (!match) return { data: {}, body: raw }
-  const [, fm, body] = match
-  const data: Record<string, string | string[]> = {}
-  for (const line of fm.split(/\r?\n/)) {
-    const idx = line.indexOf(':')
-    if (idx === -1) continue
-    const key = line.slice(0, idx).trim()
-    const rawVal = line.slice(idx + 1).trim()
-    if (key === 'tags') {
-      data.tags = rawVal.replace(/^\[|\]$/g, '').split(',').map((s) => s.trim()).filter(Boolean)
-    } else {
-      data[key] = rawVal.replace(/^["']|["']$/g, '')
-    }
-  }
-  return { data, body }
-}
-
-function slugFromPath(path: string): string {
-  return path.split('/').pop()!.replace(/\.md$/, '')
-}
-
-export const posts: Post[] = Object.entries(modules)
-  .map(([path, raw]) => {
-    const { data, body } = parseFrontmatter(raw)
-    return {
-      slug: slugFromPath(path),
-      title: (data.title as string) ?? '',
-      description: (data.description as string) ?? '',
-      date: (data.date as string) ?? '',
-      tags: (data.tags as string[]) ?? [],
-      html: marked.parse(body, { async: false }) as string,
-    }
-  })
-  .sort((a, b) => (a.date < b.date ? 1 : -1))
-
-export function getPost(slug: string): Post | undefined {
+export function getPost(slug: string): PostMeta | undefined {
   return posts.find((p) => p.slug === slug)
+}
+
+// 本文は記事ごとに別ファイル。開いた記事の分だけ読み込む
+const bodies = import.meta.glob<string>('../../content/blog/*.md', { import: 'default' })
+const loaded = new Map<string, string>()
+
+/** 読み込み済みの本文。まだなら undefined */
+export const getPostHtml = (slug: string): string | undefined => loaded.get(slug)
+
+/** 本文を読み込む。無い記事なら何もしない */
+export async function loadPostHtml(slug: string): Promise<void> {
+  const load = bodies[`../../content/blog/${slug}.md`]
+  if (load && !loaded.has(slug)) loaded.set(slug, await load())
 }
