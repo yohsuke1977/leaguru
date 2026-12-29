@@ -80,7 +80,7 @@ const SYSTEM = `あなたは草野球リーグ運営SaaS「Leaguru」の公式�
 - 出力は必ず次の2ブロック形式のみ（前後に説明文やコードフェンスを付けない）。
   1行目に「---META---」、その次の行に1行JSON、次に「---BODY---」、その後に本文Markdown（生のまま）:
 ---META---
-{"slug":"英小文字ハイフンのみ(既存と重複しない・内容を表す)","title":"28〜40字","description":"70〜140字(検索スニペット用・記事の要約)","tags":["2〜4個"]}
+{"slug":"英小文字ハイフンのみ(既存と重複しない・内容を表す)","title":"28〜40字","description":"110〜140字(検索スニペット用・記事の要約。100字未満は不可)","tags":["2〜4個"]}
 ---BODY---
 （ここに上記構造のMarkdown本文。frontmatterや # タイトルは含めない・結論ブロックから始める。改行や記号はそのままでよい）`;
 
@@ -131,13 +131,14 @@ async function callClaude(feedback) {
 }
 
 // --- 安全ゲート（検品）。落ちたら理由を返す ---
-function gate(a) {
+// 説明文は100字以上を求める（Bing が短すぎると警告する）。ただし、字数だけで記事が出ない日を作らないよう、最後の試行は50字まで許す
+function gate(a, minDesc = 100) {
   const errs = [];
   if (!a.slug || !/^[a-z0-9-]+$/.test(a.slug)) errs.push('slugが不正(英小文字ハイフンのみ)');
   if (existingSlugs.has(a.slug)) errs.push(`slug重複: ${a.slug}`);
   if (!a.title || a.title.length < 15 || a.title.length > 50) errs.push(`titleが${a.title?.length}字(28〜40字にすること)`);
   if (existingTitles.includes((a.title || '').trim())) errs.push('title重複');
-  if (!a.description || a.description.length < 50 || a.description.length > 160) errs.push(`descriptionが${a.description?.length}字(70〜140字にすること)`);
+  if (!a.description || a.description.length < minDesc || a.description.length > 160) errs.push(`descriptionが${a.description?.length}字(110〜140字にすること)`);
   // 改行は記事の先頭の欄と GITHUB_OUTPUT（slug=/title= の1行ずつ）を壊すので落とす（Issue #12）
   if (/[\r\n]/.test(a.title || '') || /[\r\n]/.test(a.description || '')) errs.push('titleかdescriptionに改行がある(1行にすること)');
   if (!Array.isArray(a.tags) || a.tags.length < 1 || a.tags.length > 4) errs.push('tags数異常');
@@ -172,7 +173,7 @@ const MAX_TRIES = 3;
   let a, errs, feedback;
   for (let i = 1; i <= MAX_TRIES; i++) {
     a = await callClaude(feedback);
-    errs = gate(a);
+    errs = gate(a, i < MAX_TRIES ? 100 : 50);
     if (!errs.length) break;
     console.error(`⚠️ 試行${i}/${MAX_TRIES} 検品不合格: ${errs.join(' / ')}`);
     feedback = errs;
