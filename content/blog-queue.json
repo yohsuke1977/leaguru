@@ -444,9 +444,11 @@
     {
       "keyword": "得失点差の出し方",
       "angle": "検索クエリ「得失点差の出し方」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-21"
+      "addedAt": "2026-12-21",
+      "slug": "run-differential-from-game-results-check",
+      "publishedAt": "2026-12-30"
     },
     {
       "keyword": "どうりついちい",
