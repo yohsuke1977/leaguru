@@ -712,7 +712,9 @@ function ApplicationForm({ size, onSize }: { size: string; onSize: (key: PlanKey
                 </div>
                 <div className="form-row"><label>リーグ名 <span className="req">必須</span></label><input type="text" required value={form.leagueName} onChange={e => set('leagueName', e.target.value)} maxLength={APPLY_MAX.leagueName} placeholder="例:多摩川草野球リーグ" /></div>
                 <div className="form-row"><label>担当者名 <span className="req">必須</span></label><input type="text" required value={form.contact} onChange={e => set('contact', e.target.value)} maxLength={APPLY_MAX.contact} placeholder="例:山田 太郎" /></div>
-                <div className="form-row"><label>メールアドレス <span className="req">必須</span></label><input type="email" required value={form.email} onChange={e => set('email', e.target.value)} maxLength={APPLY_MAX.email} placeholder="example@league.jp" /></div>
+                <div className="form-row"><label>メールアドレス <span className="req">必須</span></label><input type="email" required value={form.email} onChange={e => set('email', e.target.value)} maxLength={APPLY_MAX.email} placeholder="example@league.jp" />
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>管理画面のURLとログイン情報を、このアドレスにお送りします。</div>
+                </div>
                 <div className="form-row"><label>電話番号 <span className="opt">任意</span></label><input type="tel" value={form.phone} onChange={e => set('phone', e.target.value)} maxLength={APPLY_MAX.phone} placeholder="090-0000-0000" /></div>
                 <div className="form-row">
                   <label>サイトURL <span className="req">必須</span></label>

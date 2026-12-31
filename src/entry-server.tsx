@@ -60,7 +60,7 @@ const STATIC_META: Record<string, { title: string; description: string }> = {
   },
   '/success': {
     title: 'お申し込みありがとうございます | Leaguru',
-    description: 'Leaguru のお申し込みが完了しました。管理画面の開設準備が整い次第、登録メールアドレスへご連絡します。',
+    description: 'Leaguru のお申し込みが完了しました。管理画面のURLとログイン情報を、ご登録のメールアドレスにお送りします。',
   },
   '/privacy': {
     title: 'プライバシーポリシー | Leaguru',
