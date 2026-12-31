@@ -131,10 +131,11 @@ function applyHead(html, url) {
   return html
 }
 
-let ok = 0
+const failed = []
 for (const url of routes) {
   try {
     const appHtml = render(url)
+    if (!appHtml) throw new Error('中身が空です（AppRoutes.tsx にルートが無い可能性）')
     let html = template.replace('<div id="root"></div>', `<div id="root">${appHtml}</div>`)
     html = applyHead(html, url)
     const outPath = url === '/'
@@ -143,11 +144,17 @@ for (const url of routes) {
     fs.mkdirSync(path.dirname(outPath), { recursive: true })
     fs.writeFileSync(outPath, html)
     console.log(`[prerender] ✓ ${url} -> ${path.relative(root, outPath)} (${appHtml.length} bytes)`)
-    ok++
   } catch (err) {
-    // 個別ルートの失敗はビルドを止めず、そのルートだけSPAフォールバックに任せる
-    console.warn(`[prerender] ✗ ${url} スキップ:`, err.message)
+    failed.push(url)
+    console.error(`[prerender] ✗ ${url} 失敗:`, err)
   }
+}
+
+// 書き出せなかったページは本番で素の 404 になる（受け皿は無い）。1つでもあればビルドを止める。
+// ビルドが失敗しても、いまの本番はそのまま残る（leaguru#27）
+if (failed.length) {
+  console.error(`[prerender] ${failed.length}ページを書き出せなかったため中止します:\n${failed.map((u) => `  ${u}`).join('\n')}`)
+  process.exit(1)
 }
 
 // sitemap.xml を全ルートから自動生成
@@ -172,4 +179,4 @@ ${sitemapEntries
 </urlset>
 `
 fs.writeFileSync(path.join(root, 'dist/sitemap.xml'), sitemap)
-console.log(`[prerender] 完了: ${ok}/${routes.length} ルート / sitemap ${sitemapEntries.length} URL`)
+console.log(`[prerender] 完了: ${routes.length} ルート / sitemap ${sitemapEntries.length} URL`)
