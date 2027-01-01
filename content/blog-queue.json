@@ -453,9 +453,11 @@
     {
       "keyword": "どうりついちい",
       "angle": "検索クエリ「どうりついちい」の意図にそのまま答える実用記事（GSC実クエリ由来）",
-      "done": false,
+      "done": true,
       "source": "gsc-auto",
-      "addedAt": "2026-12-21"
+      "addedAt": "2026-12-21",
+      "slug": "douritsu-ichii-kanji-writing-examples",
+      "publishedAt": "2027-01-01"
     },
     {
       "keyword": "同率3位とは",
