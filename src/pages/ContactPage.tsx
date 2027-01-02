@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import LegalLayout from './LegalLayout'
 
@@ -7,8 +7,10 @@ type Status = 'idle' | 'sending' | 'sent' | 'error'
 export default function ContactPage() {
   const [form, setForm] = useState({ name: '', email: '', subject: 'general', message: '' })
   const [status, setStatus] = useState<Status>('idle')
-  const loadTimeRef = useRef(Date.now())
+  // 開いてからの経過時間を、この端末の中だけで測る。時刻を送ると、時計がずれた端末の人が自動送信とみなされて消える（#30）
+  const openedRef = useRef(0)
   const honeypotRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { openedRef.current = performance.now() }, [])
   const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
   const submit = async (e: React.FormEvent) => {
@@ -21,7 +23,7 @@ export default function ContactPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...form,
-          loadTime: loadTimeRef.current,
+          elapsedMs: Math.round(performance.now() - openedRef.current),
           honeypot: honeypotRef.current?.value ?? '',
         }),
       })

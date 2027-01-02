@@ -12,13 +12,18 @@ const SUBJECT_LABEL: Record<string, string> = {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).end()
 
-  const { name, email, subject, message, honeypot, loadTime } = req.body ?? {}
+  const { name, email, subject, message, honeypot, elapsedMs } = req.body ?? {}
 
   // ハニーポット（ボットは隠しフィールドを埋める）
-  if (honeypot) return res.status(200).json({ ok: true })
+  if (honeypot) {
+    console.warn('[contact] dropped: honeypot')
+    return res.status(200).json({ ok: true })
+  }
 
-  // 3秒未満は自動送信とみなして無視
-  if (typeof loadTime === 'number' && Date.now() - loadTime < 3000) {
+  // 開いてから3秒未満は自動送信とみなして無視。経過時間は端末の中で測ったもの。
+  // 端末の時刻とサーバーの時刻を引き算しないこと（時計が進んだ人の分が消える・#30）
+  if (typeof elapsedMs === 'number' && elapsedMs < 3000) {
+    console.warn('[contact] dropped: too fast')
     return res.status(200).json({ ok: true })
   }
 
